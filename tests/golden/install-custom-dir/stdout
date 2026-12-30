@@ -1,0 +1,5 @@
+creating <TMP>
+installed <TMP>/docker-refresh
+installed <TMP>/docker-bake
+installed <TMP>/docker-updater
+done - call them as: docker-refresh docker-bake docker-updater

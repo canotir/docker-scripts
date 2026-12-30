@@ -1,0 +1,4 @@
+services:
+  web:
+    image: bt-fixture:latest
+    entrypoint: ["/bin/bash", "-c", "while :; do :; done"]

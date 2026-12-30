@@ -1,0 +1,7 @@
+
+Usage: docker-bake.sh [-h] [-d DIR] [-r REPO] [-t TAG]
+  -h       Show this help
+  -d DIR   Directory containing Dockerfile & compose (default: current dir)
+  -r REPO  Docker repository name (default: basename of DIR)
+  -t TAG   Image tag (default: YY.MM.DD)
+

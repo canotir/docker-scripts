@@ -1,0 +1,4 @@
+docker repository not defined, using: localbuild
+found Dockerfile
+found docker-compose.yml
+Going to remove localbuild-web-1

@@ -1,0 +1,36 @@
+
+------------------------------------------------------------------------------------------
+
+Service: ignored
+Directory: <REPO>/tests/fixtures/ignored
+
+Skipping: .docker-updater-ignore file present.
+
+------------------------------------------------------------------------------------------
+
+Service: localbuild
+Directory: <REPO>/tests/fixtures/localbuild
+
+Skipping: Dockerfile present.
+
+------------------------------------------------------------------------------------------
+
+Service: localimg
+Directory: <REPO>/tests/fixtures/localimg
+
+
+------------------------------------------------------------------------------------------
+
+Services  scanned: 3
+          updated: 0
+          ignored: 2
+          failed:  1
+Container scanned: 0
+          updated: 0
+
+------------------------------------------------------------------------------------------
+
+Elapsed time: <T> seconds
+
+------------------------------------------------------------------------------------------
+

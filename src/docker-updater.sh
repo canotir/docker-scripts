@@ -38,8 +38,10 @@ COLOR_ENABLE=1
 # options
 OPTARGS="hdcDvupP"
 
+readonly USAGE OPTARGS
+
 # get user input
-while getopts $OPTARGS opt; do
+while getopts "$OPTARGS" opt; do
   case $opt in
     h)  echo "$USAGE";          # print help and exit
         exit 0 ;;
@@ -69,7 +71,7 @@ shift $((OPTIND - 1))
 # detect non-option arguments, print error, and exit
 if (( $# > 0 )); then
     # display error message
-    echo "ERROR: Unexpected argument(s): $*"
+    echo "ERROR: Unexpected argument(s): $*" >&2
 
     # display help
     echo "$USAGE"
@@ -79,10 +81,10 @@ fi
 
 
 #---------------------------------------------
-# Must run as root (or via sudo) 
+# Must run as root (or via sudo)
 #---------------------------------------------
 if [[ $EUID -ne 0 ]]; then
-    echo "ERROR: this script must be run as root (use sudo)."
+    echo "ERROR: this script must be run as root (use sudo)." >&2
     exit 1
 fi
 
@@ -108,38 +110,45 @@ else
     COLOR_ERROR=""
 fi
 
+readonly SEPARATOR COLOR_DEFAULT COLOR_SUCCESS COLOR_NOTE COLOR_ERROR
+
 
 #---------------------------------------------
 # Functions
 #---------------------------------------------
 # docker: base command
-FN_DOCKER=(docker)
+FN_DOCKER=("docker")
 
 # docker: get services and container
-FN_GET_SERVICES=(${FN_DOCKER[@]} compose ls --format table)
-FN_GET_SERVICE_CONTAINER=(${FN_DOCKER[@]} compose images --format table)
+FN_GET_SERVICES=("${FN_DOCKER[@]}" compose ls --format table)
+FN_GET_SERVICE_CONTAINER=("${FN_DOCKER[@]}" compose images --format table)
 
 # docker: compose stop, remove, up, pull
-FN_DOCKER_SERVICE_STOP=(${FN_DOCKER[@]} compose stop)
-FN_DOCKER_SERVICE_RM=(${FN_DOCKER[@]} compose rm -f)
-FN_DOCKER_SERVICE_UP=(${FN_DOCKER[@]} compose up -d --force-recreate)
-FN_DOCKER_PULL=(${FN_DOCKER[@]} compose pull)
+FN_DOCKER_SERVICE_STOP=("${FN_DOCKER[@]}" compose stop)
+FN_DOCKER_SERVICE_RM=("${FN_DOCKER[@]}" compose rm -f)
+FN_DOCKER_SERVICE_UP=("${FN_DOCKER[@]}" compose up -d --force-recreate)
+FN_DOCKER_PULL=("${FN_DOCKER[@]}" compose pull)
 
 # docker: get image reference and digests
-FN_GET_IMG_REF=(${FN_DOCKER[@]} inspect --format "{{.Config.Image}}")
-FN_GET_DIGEST_USED=(${FN_DOCKER[@]} inspect --format "{{.Image}}")
-FN_GET_DIGEST_REGISTRY=(${FN_DOCKER[@]} image inspect --format "{{.Id}}")
+FN_GET_IMG_REF=("${FN_DOCKER[@]}" inspect --format "{{.Config.Image}}")
+FN_GET_DIGEST_USED=("${FN_DOCKER[@]}" inspect --format "{{.Image}}")
+FN_GET_DIGEST_REGISTRY=("${FN_DOCKER[@]}" image inspect --format "{{.Id}}")
 
 # docker: prune unused images
-FN_PRUNE_IMAGES=(${FN_DOCKER[@]} image prune -f ${OPT_PRUNE_ALL[@]})
+FN_PRUNE_IMAGES=("${FN_DOCKER[@]}" image prune -f "${OPT_PRUNE_ALL[@]}")
 
 # skip and fetch lines
-FN_DROP_HEADER=(tail -n +2)
-FN_DROP_FOOTER=(head -n -1)
-FN_FETCH_FOOTER=(tail -n 1)
+FN_DROP_HEADER=("tail" "-n" "+2")
+FN_DROP_FOOTER=("head" "-n" "-1")
+FN_FETCH_FOOTER=("tail" "-n" "1")
 
-# count lines
-FN_COUNT_LINES=(wc -l)
+# count deleted image entries (prune output has one "deleted:" line per image)
+FN_COUNT_DELETED=("grep" "-c" "^deleted:")
+
+readonly -a FN_DOCKER FN_GET_SERVICES FN_GET_SERVICE_CONTAINER FN_DOCKER_SERVICE_STOP \
+    FN_DOCKER_SERVICE_RM FN_DOCKER_SERVICE_UP FN_DOCKER_PULL FN_GET_IMG_REF FN_GET_DIGEST_USED \
+    FN_GET_DIGEST_REGISTRY FN_PRUNE_IMAGES FN_DROP_HEADER FN_DROP_FOOTER FN_FETCH_FOOTER \
+    FN_COUNT_DELETED
 
 
 #---------------------------------------------
@@ -151,6 +160,8 @@ IGNORE_FILE=".docker-updater-ignore"
 
 # sinkhole file for command outputs
 SINKHOLE="/dev/null"
+
+readonly DOCKER_FILE IGNORE_FILE SINKHOLE
 
 
 #---------------------------------------------
@@ -165,6 +176,9 @@ NUM_SERVICES_UPDATED=0
 NUM_SERVICES_IGNORED=0
 NUM_SERVICES_FAILED=0
 
+# status flag: pruning failed
+PRUNE_FAILED=0
+
 # counter variables: container
 NUM_CONTAINER_SCANNED=0
 NUM_CONTAINER_UPDATED=0
@@ -172,17 +186,26 @@ NUM_CONTAINER_UPDATED=0
 # get start time for time tracking
 START_TIME=$(date +%s%N)
 
+# remember the starting directory: the loop below cds into each service directory
+START_DIR=$(pwd)
+
+# get list of all services as table; abort if the docker daemon is unreachable
+if ! SERVICES_TABLE=$("${FN_GET_SERVICES[@]}" 2> "$SINKHOLE"); then
+    echo "ERROR: docker compose ls failed - is the docker daemon running?" >&2
+    exit 1
+fi
+
 # cycle through every service
-while FS=$'\t' read -r SERVICE _ CONFIG; do
+while IFS=$' \t\n' read -r SERVICE _ CONFIG; do
     # increment counter
-    (( NUM_SERVICES_SCANNED++ ))
+    NUM_SERVICES_SCANNED=$((NUM_SERVICES_SCANNED + 1))
 
     # separator for improving readability in non-quiet or verbose mode
     if (( ! QUIET_DOCKER || VERBOSE )); then
         echo ""
-        echo $SEPARATOR
+        echo "$SEPARATOR"
     fi
-    
+
 
     #---------------------------------------------
     # Resolve directory and file
@@ -193,6 +216,12 @@ while FS=$'\t' read -r SERVICE _ CONFIG; do
     # However, this needs to be verified...
     # For now, I just separate out the first entry and hope that my preliminary observations are correct :)
     COMPOSE_PATH=${CONFIG%%,*}
+
+    # anchor relative compose paths to the starting directory
+    case $COMPOSE_PATH in
+        /*) ;;
+        *)  COMPOSE_PATH="$START_DIR/$COMPOSE_PATH" ;;
+    esac
 
     # separate directory and filename
     COMPOSE_DIR=$(dirname "$COMPOSE_PATH")
@@ -212,17 +241,17 @@ while FS=$'\t' read -r SERVICE _ CONFIG; do
     #---------------------------------------------
     # Verify we can cd to the directory and file exists
     #---------------------------------------------
-    if ! cd "$COMPOSE_DIR" &>$SINKHOLE; then
+    if ! cd "$COMPOSE_DIR" &> "$SINKHOLE"; then
         # output
         if (( ! QUIET_DOCKER || VERBOSE )); then
             echo ""
-            echo -e "${COLOR_ERROR}ERROR:${COLOR_DEFAULT} Directory non-existent."
+            echo -e "${COLOR_ERROR}ERROR:${COLOR_DEFAULT} Directory non-existent." >&2
         else
-            echo "ERROR - $SERVICE: Directory non-existent ($COMPOSE_DIR)."
+            echo "ERROR - $SERVICE: Directory non-existent ($COMPOSE_DIR)." >&2
         fi
 
         # increment counter
-        (( NUM_SERVICES_FAILED++ ))
+        NUM_SERVICES_FAILED=$((NUM_SERVICES_FAILED + 1))
 
         continue
     fi
@@ -241,7 +270,7 @@ while FS=$'\t' read -r SERVICE _ CONFIG; do
         fi
 
         # increment counter
-        (( NUM_SERVICES_IGNORED++ ))
+        NUM_SERVICES_IGNORED=$((NUM_SERVICES_IGNORED + 1))
 
         continue
     fi
@@ -260,7 +289,7 @@ while FS=$'\t' read -r SERVICE _ CONFIG; do
         fi
 
         # increment counter
-        (( NUM_SERVICES_IGNORED++ ))
+        NUM_SERVICES_IGNORED=$((NUM_SERVICES_IGNORED + 1))
 
         continue
     fi
@@ -273,13 +302,13 @@ while FS=$'\t' read -r SERVICE _ CONFIG; do
         # output
         if (( ! QUIET_DOCKER || VERBOSE )); then
             echo ""
-            echo -e "${COLOR_ERROR}ERROR:${COLOR_DEFAULT} $COMPOSE_FILE missing."
+            echo -e "${COLOR_ERROR}ERROR:${COLOR_DEFAULT} $COMPOSE_FILE missing." >&2
         else
-            echo "ERROR - $SERVICE: $COMPOSE_FILE missing ($COMPOSE_DIR)."
+            echo "ERROR - $SERVICE: $COMPOSE_FILE missing ($COMPOSE_DIR)." >&2
         fi
 
         # increment counter
-        (( NUM_SERVICES_FAILED++ ))
+        NUM_SERVICES_FAILED=$((NUM_SERVICES_FAILED + 1))
 
         continue
     fi
@@ -288,16 +317,31 @@ while FS=$'\t' read -r SERVICE _ CONFIG; do
     #---------------------------------------------
     # Pull latest images for this service
     #---------------------------------------------
+    PULL_FAILED=0
     if (( QUIET_DOCKER )); then
         # pull images quietly
-        ${FN_DOCKER_PULL[@]} &>$SINKHOLE
+        "${FN_DOCKER_PULL[@]}" &> "$SINKHOLE" || PULL_FAILED=1
     else
         # log
         echo ""
         echo "Pulling images..."
 
         # pull images
-        ${FN_DOCKER_PULL[@]}
+        "${FN_DOCKER_PULL[@]}" || PULL_FAILED=1
+    fi
+
+    #---------------------------------------------
+    # A failed pull must not be mistaken for "up-to-date"
+    #---------------------------------------------
+    if (( PULL_FAILED )); then
+        NUM_SERVICES_FAILED=$((NUM_SERVICES_FAILED + 1))
+        if (( ! QUIET_DOCKER || VERBOSE )); then
+            echo ""
+            echo -e "${COLOR_ERROR}ERROR:${COLOR_DEFAULT} image pull failed." >&2
+        else
+            echo "ERROR - $SERVICE: image pull failed." >&2
+        fi
+        continue
     fi
 
 
@@ -307,6 +351,7 @@ while FS=$'\t' read -r SERVICE _ CONFIG; do
     # variables
     CHANGED=()          # storage of the names of outdated images
     CONTAINER_LIST=""   # list of all containers used by inspected service
+    INSPECT_FAILED=0    # flag: digest inspection failed for at least one container
 
     # output verbose
     if (( VERBOSE )); then
@@ -314,8 +359,20 @@ while FS=$'\t' read -r SERVICE _ CONFIG; do
         echo -e "Container status:"
     fi
 
+    # get the container list of this service; count the service as failed if this fails
+    if ! CONTAINERS_TABLE=$("${FN_GET_SERVICE_CONTAINER[@]}" 2> "$SINKHOLE"); then
+        NUM_SERVICES_FAILED=$((NUM_SERVICES_FAILED + 1))
+        if (( ! QUIET_DOCKER || VERBOSE )); then
+            echo ""
+            echo -e "${COLOR_ERROR}ERROR:${COLOR_DEFAULT} docker compose images failed." >&2
+        else
+            echo "ERROR - $SERVICE: docker compose images failed." >&2
+        fi
+        continue
+    fi
+
     # cycle through every container deployed by the inspected service
-    while FS=$'\t' read -r CONTAINER _ _ _; do
+    while IFS=$' \t\n' read -r CONTAINER _ _ _; do
         # add name of current inspected container to list
         if [[ -z $CONTAINER_LIST ]]; then
             CONTAINER_LIST=$CONTAINER
@@ -324,32 +381,44 @@ while FS=$'\t' read -r SERVICE _ CONFIG; do
         fi
 
         # increment counter
-        (( NUM_CONTAINER_SCANNED++ ))
+        NUM_CONTAINER_SCANNED=$((NUM_CONTAINER_SCANNED + 1))
 
 
         #---------------------------------------------
         # Get digests of used and pulled images
         #---------------------------------------------
         # get image ref in repository:tag format used by the inspected container
-        IMG_REF=$(${FN_GET_IMG_REF[@]} "$CONTAINER" 2>$SINKHOLE)
+        IMG_REF=$("${FN_GET_IMG_REF[@]}" "$CONTAINER" 2> "$SINKHOLE")
 
         # fetch digest of image currently in use by container
-        DIGEST_USED=$(${FN_GET_DIGEST_USED[@]} "$CONTAINER" 2>$SINKHOLE)
+        DIGEST_USED=$("${FN_GET_DIGEST_USED[@]}" "$CONTAINER" 2> "$SINKHOLE")
 
-        # fetch digest of corresponding image in local image registry 
-        DIGEST_REGISTRY=$(${FN_GET_DIGEST_REGISTRY[@]} "$IMG_REF" 2>$SINKHOLE)
+        # fetch digest of corresponding image in local image registry
+        DIGEST_REGISTRY=$("${FN_GET_DIGEST_REGISTRY[@]}" "$IMG_REF" 2> "$SINKHOLE")
+
+
+        #---------------------------------------------
+        # An empty digest means the inspection failed -> digests unknown, do not compare
+        #---------------------------------------------
+        if [[ -z $IMG_REF || -z $DIGEST_USED || -z $DIGEST_REGISTRY ]]; then
+            INSPECT_FAILED=1
+            if (( VERBOSE )); then
+                echo -e "- $CONTAINER: ${COLOR_ERROR}digest unknown (inspect failed)${COLOR_DEFAULT}" >&2
+            fi
+            continue
+        fi
 
 
         #---------------------------------------------
         # compare digests
         #---------------------------------------------
-        if [[ $DIGEST_USED != $DIGEST_REGISTRY ]]; then
+        if [[ $DIGEST_USED != "$DIGEST_REGISTRY" ]]; then
             # digests not identical --> image outdated
             # store name of outdated image in list
             CHANGED+=("$IMG_REF")
 
             # increment counter
-            (( NUM_CONTAINER_UPDATED++ ))
+            NUM_CONTAINER_UPDATED=$((NUM_CONTAINER_UPDATED + 1))
 
             # output verbose
             if (( VERBOSE )); then
@@ -367,7 +436,19 @@ while FS=$'\t' read -r SERVICE _ CONFIG; do
                 echo    "  - Digest: $DIGEST_USED"
             fi
         fi
-    done < <(${FN_GET_SERVICE_CONTAINER[@]} | ${FN_DROP_HEADER[@]}) # get list of all containers used by inspected service  as table and skip the headline
+    done < <(printf '%s\n' "$CONTAINERS_TABLE" | "${FN_DROP_HEADER[@]}") # feed the container list (headline skipped) to the loop
+
+    # if any digest inspection failed, count the service as failed and skip the rebuild
+    if (( INSPECT_FAILED )); then
+        NUM_SERVICES_FAILED=$((NUM_SERVICES_FAILED + 1))
+        if (( ! QUIET_DOCKER || VERBOSE )); then
+            echo ""
+            echo -e "${COLOR_ERROR}ERROR:${COLOR_DEFAULT} digest inspection failed, service not rebuilt." >&2
+        else
+            echo "ERROR - $SERVICE: digest inspection failed, service not rebuilt." >&2
+        fi
+        continue
+    fi
 
     # separator for improving readability in verbose mode
     if (( ! QUIET_DOCKER || VERBOSE )); then
@@ -379,10 +460,6 @@ while FS=$'\t' read -r SERVICE _ CONFIG; do
     # If any digests differ, recreate services
     #---------------------------------------------
     if (( ${#CHANGED[@]} )); then
-        # increment counter
-        (( NUM_SERVICES_UPDATED++ ))
-
-
         #---------------------------------------------
         # in verbose mode: output status before rebuild
         #---------------------------------------------
@@ -390,48 +467,65 @@ while FS=$'\t' read -r SERVICE _ CONFIG; do
             echo -e "${COLOR_NOTE}Image(s) out-of-date, rebuilding service...${COLOR_DEFAULT}"
             echo ""
         fi
-        
+
         #---------------------------------------------
         # perform docker compose rebuild steps
         #---------------------------------------------
         if (( ! DRY_RUN )); then
-            # flag updates performed
-            UPDATES_PERFORMED=1
-
             #---------------------------------------------
-            # stop, remove, and recreate service with the new images
+            # stop, remove, and recreate service with the new images; check every step
             #---------------------------------------------
+            REBUILD_FAILED=0
             if (( QUIET_DOCKER )); then
                 # quiet mode
-                ${FN_DOCKER_SERVICE_STOP[@]} &>$SINKHOLE
-                ${FN_DOCKER_SERVICE_RM[@]}   &>$SINKHOLE
-                ${FN_DOCKER_SERVICE_UP[@]}   &>$SINKHOLE
+                "${FN_DOCKER_SERVICE_STOP[@]}" &> "$SINKHOLE" || REBUILD_FAILED=1
+                "${FN_DOCKER_SERVICE_RM[@]}"   &> "$SINKHOLE" || REBUILD_FAILED=1
+                "${FN_DOCKER_SERVICE_UP[@]}"   &> "$SINKHOLE" || REBUILD_FAILED=1
             else
                 # non-quiet mode
                 echo "Going to stop $CONTAINER_LIST"
-                ${FN_DOCKER_SERVICE_STOP[@]}
+                "${FN_DOCKER_SERVICE_STOP[@]}" || REBUILD_FAILED=1
 
                 echo ""
-                ${FN_DOCKER_SERVICE_RM[@]}
+                "${FN_DOCKER_SERVICE_RM[@]}" || REBUILD_FAILED=1
 
                 echo ""
                 echo "Going to restart $CONTAINER_LIST"
-                ${FN_DOCKER_SERVICE_UP[@]}
+                "${FN_DOCKER_SERVICE_UP[@]}" || REBUILD_FAILED=1
             fi
 
             #---------------------------------------------
             # output service update status information: after rebuild
             #---------------------------------------------
-            if (( ! QUIET_DOCKER || VERBOSE )); then
-                echo ""
-                echo -e "${COLOR_SUCCESS}Image(s) updated, service rebuilt.${COLOR_DEFAULT}"
+            if (( REBUILD_FAILED )); then
+                NUM_SERVICES_FAILED=$((NUM_SERVICES_FAILED + 1))
+                if (( ! QUIET_DOCKER || VERBOSE )); then
+                    echo ""
+                    echo -e "${COLOR_ERROR}ERROR:${COLOR_DEFAULT} service rebuild failed." >&2
+                else
+                    echo "ERROR - $SERVICE: service rebuild failed (${CHANGED[*]})." >&2
+                fi
             else
-                echo "$SERVICE: Image(s) updated (${CHANGED[*]}), service rebuilt."
+                # flag updates performed
+                UPDATES_PERFORMED=1
+
+                # increment counter
+                NUM_SERVICES_UPDATED=$((NUM_SERVICES_UPDATED + 1))
+
+                if (( ! QUIET_DOCKER || VERBOSE )); then
+                    echo ""
+                    echo -e "${COLOR_SUCCESS}Image(s) updated, service rebuilt.${COLOR_DEFAULT}"
+                else
+                    echo "$SERVICE: Image(s) updated (${CHANGED[*]}), service rebuilt."
+                fi
             fi
         else
             #---------------------------------------------
             # output service update status information: dry-run
             #---------------------------------------------
+            # increment counter
+            NUM_SERVICES_UPDATED=$((NUM_SERVICES_UPDATED + 1))
+
             if (( ! QUIET_DOCKER || VERBOSE )); then
                 echo -e "${COLOR_SUCCESS}Updates available, no rebuilding performed (dry-run).${COLOR_DEFAULT}"
             else
@@ -446,7 +540,10 @@ while FS=$'\t' read -r SERVICE _ CONFIG; do
             echo "$SERVICE: up-to-date"
         fi
     fi
-done < <(${FN_GET_SERVICES[@]} | ${FN_DROP_HEADER[@]}) # get list of all services as table and skip the headline
+done < <(printf '%s\n' "$SERVICES_TABLE" | "${FN_DROP_HEADER[@]}") # feed the service list (headline skipped) to the loop
+
+# restore the starting directory (the loop cd'ed into service directories)
+cd "$START_DIR" || true
 
 
 #---------------------------------------------
@@ -484,7 +581,7 @@ if (( PRUNE_IMAGES )); then
     # verbose or non-quiet docker output
     if (( ! QUIET_DOCKER || VERBOSE )); then
         echo ""
-        echo $SEPARATOR
+        echo "$SEPARATOR"
         echo ""
         echo "Pruning unused images..."
     fi
@@ -497,20 +594,20 @@ if (( PRUNE_IMAGES )); then
         #---------------------------------------------
         # Execute pruning command (quiet) and catch the terminal output
         #---------------------------------------------
-        OUTPUT=$(${FN_PRUNE_IMAGES[@]} 2>$SINKHOLE)
+        if ! OUTPUT=$("${FN_PRUNE_IMAGES[@]}" 2> "$SINKHOLE"); then PRUNE_FAILED=1; fi
 
 
         #---------------------------------------------
         # Split output
         #---------------------------------------------
         # drop header and last line --> returns only list of deleted images
-        LIST_DELETED_IMAGES=$(printf '%s\n' "$OUTPUT" | ${FN_DROP_HEADER[@]} | ${FN_DROP_FOOTER[@]})
+        LIST_DELETED_IMAGES=$(printf '%s\n' "$OUTPUT" | "${FN_DROP_HEADER[@]}" | "${FN_DROP_FOOTER[@]}")
 
         # get last line of output --> reclaimed space
-        RECLAIMED_SPACE=$(printf '%s\n' "$OUTPUT" | ${FN_FETCH_FOOTER[@]}) 
+        RECLAIMED_SPACE=$(printf '%s\n' "$OUTPUT" | "${FN_FETCH_FOOTER[@]}")
 
-        # count number of deleted images (count lines in LIST_DELETED_IMAGES, subtract 1 --> first line is plain text)
-        NUM_DELETED_IMAGES=$(printf '%s\n' "$LIST_DELETED_IMAGES" | ${FN_COUNT_LINES[@]})
+        # count number of deleted images (one "deleted:" line per image in the prune output)
+        NUM_DELETED_IMAGES=$(printf '%s\n' "$LIST_DELETED_IMAGES" | "${FN_COUNT_DELETED[@]}")
     else
         # dummy output in dry-run mode
         LIST_DELETED_IMAGES="dry-run, no images deleted."
@@ -522,7 +619,15 @@ if (( PRUNE_IMAGES )); then
     #---------------------------------------------
     # Output results of pruning to terminal
     #---------------------------------------------
-    if (( ! QUIET_DOCKER || VERBOSE )); then
+    if (( PRUNE_FAILED )); then
+        # prune command failed: report the error instead of results
+        if (( ! QUIET_DOCKER || VERBOSE )); then
+            echo ""
+            echo -e "${COLOR_ERROR}ERROR:${COLOR_DEFAULT} docker image prune failed." >&2
+        else
+            echo "ERROR: docker image prune failed." >&2
+        fi
+    elif (( ! QUIET_DOCKER || VERBOSE )); then
         #---------------------------------------------
         # Non-quiet docker or verbose mode
         #---------------------------------------------
@@ -536,7 +641,7 @@ if (( PRUNE_IMAGES )); then
             # number of deleted images --> show only in verbose mode
             if (( VERBOSE )); then
                 echo ""
-                echo -e "Deleted images: ${COLOR_SUCCESS}$NUM_DELETED_IMAGES${COLOR_DEFAULT}" 
+                echo -e "Deleted images: ${COLOR_SUCCESS}$NUM_DELETED_IMAGES${COLOR_DEFAULT}"
             fi
 
             # output reclaimed space --> show in both modes
@@ -579,7 +684,7 @@ ELAPSED_TIME_s=$(awk "BEGIN {printf \"%.3f\", $(( END_TIME - START_TIME ))/10000
 if (( VERBOSE )); then
     # separator
     echo ""
-    echo $SEPARATOR
+    echo "$SEPARATOR"
     echo ""
     echo "Elapsed time: $ELAPSED_TIME_s seconds"
 fi
@@ -591,8 +696,13 @@ fi
 # final separator in non-quiet docker or verbose mode
 if (( ! QUIET_DOCKER || VERBOSE )); then
     echo ""
-    echo $SEPARATOR
+    echo "$SEPARATOR"
     echo ""
+fi
+
+# exit: non-zero if any service failed or pruning failed, so callers (cron etc.) can detect it
+if (( NUM_SERVICES_FAILED > 0 || PRUNE_FAILED > 0 )); then
+    exit 1
 fi
 
 # exit successfully

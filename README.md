@@ -4,17 +4,47 @@
 A collection of utilities to manage Docker projects locally.
 
 
+## AI assistance notice
+
+Version ``1.0.0`` was written entirely by a human.
+All changes up to the current tagged release (``v2.2.2``) were AI-assisted by Anthropic Claude; everything after that is AI-assisted by Mistral Vibe.
+AI-generated content must be reviewed and tested by a human before it is relied upon or released.
+
+
 ## Repository Structure
 ```
 /root
- ├─ docker-refresh.sh   # Stop, remove, pull and restart containers
- ├─ docker-bake.sh      # Build images, tag them, and restart containers
- ├─ docker-updater.sh   # Update currently active docker services
+ ├─ .gitignore          # Ignores local plan/ folder and editor/OS artifacts
+ ├─ install.sh          # Installs the scripts system-wide (no .sh extension, root-owned copies)
+ ├─ src/
+ │   ├─ docker-refresh.sh   # Stop, remove, pull and restart containers
+ │   ├─ docker-bake.sh      # Build images, tag them, and restart containers
+ │   └─ docker-updater.sh   # Update currently active docker services
+ ├─ AGENTS.md           # Guidance for AI coding agents
+ ├─ CHANGELOG.md        # Release history
+ ├─ DEPENDENCIES.md     # External dependencies of the scripts
+ ├─ tests/              # Behavior tests (golden outputs) for the scripts - see tests/README.md
+ ├─ LICENSE             # MIT license
  └─ README.md           # Documentation
 ```
 
 
+## Installation
+
+`install.sh` copies the three scripts into `/usr/local/bin` (or a custom directory) without the `.sh` extension, as root-owned executables (copies, not links), so they can be called from any terminal:
+
+```shell
+sudo ./install.sh                 # install to /usr/local/bin
+sudo ./install.sh -d /opt/bin      # custom destination
+```
+
+Afterwards the scripts are callable as ``docker-refresh``, ``docker-bake``, and ``docker-updater``.
+To uninstall: ``sudo rm /usr/local/bin/docker-refresh /usr/local/bin/docker-bake /usr/local/bin/docker-updater``.
+
+
 ## Usage
+
+All scripts abort with exit code 1 if a docker/build command fails (error on stderr); `docker-updater.sh` exits 1 when any scanned service failed.
 
 ### docker-refresh.sh
 
@@ -23,10 +53,10 @@ An optional ``-d DIR`` flag selects the target directory.
 
 ```shell
 # Run in the current folder
-sudo ./docker-refresh.sh
+sudo ./src/docker-refresh.sh
 
 # Or specify a folder
-sudo ./docker-refresh.sh -d /path/to/project
+sudo ./src/docker-refresh.sh -d /path/to/project
 ```
 
 
@@ -40,10 +70,10 @@ Finally, it stops the existing containers, removes them, and brings the stack ba
 
 ```shell
 # Build using the current folder name as repository, tag = today's date
-sudo ./docker-bake.sh
+sudo ./src/docker-bake.sh
 
 # Custom directory, repository, or tag
-sudo ./docker-bake.sh -d /path/to/project -r myrepo -t v1.2.3
+sudo ./src/docker-bake.sh -d /path/to/project -r myrepo -t v1.2.3
 ```
 
 Builds Docker images, tags them, and restarts the compose stack.
@@ -57,10 +87,10 @@ The presence of a ``.docker-updater-ignore`` file in a service's directory tells
 
 ```shell
 # Normal mode - update services that have newer images
-sudo ./docker-updater.sh
+sudo ./src/docker-updater.sh
 
 # Dry-run mode - detect updates but do NOT restart services
-sudo ./docker-updater.sh -d
+sudo ./src/docker-updater.sh -d
 ```
 
 See help message (``-h``) of script for all available options and usage.
@@ -72,14 +102,12 @@ See help message (``-h``) of script for all available options and usage.
 - sudo privileges (the scripts abort if not run as root)
 
 
-## Version history
+## Changelog
 
-| Major | Minor | Fix | Concerns | Note |
-| ----- | ----- | --- | -------- | ---- |
-|       |       | 2   | ``docker-bake.sh``, ``docker-refresh.sh`` | Checking for root privileges now takes place after option parsing, which enables the help message to be displayed. |
-|       |       | 1   | ``docker-updater.sh`` | Fixed non-output of statistics message in normal mode, if no updates have been performed. |
-|       | 2     | 0   | ``docker-updater.sh`` | Added ``-u`` option for only printing a terminal output in case updates have been performed, are available, images have been pruned, or errors have occurred. |
-|       | 1     | 0   | all | Added new script ``docker-updater.sh``, adjusted the readme, and updated comments in all scripts. |
-|       |       | 1   | ``README.md`` | Removed non-ASCII characters from readme. |
-| 2     | 0     | 0   | all | Added root-directory layout, sudo check, and refined usage messages. |
-| 1     | 0     | 0   | all | initial working version. |
+All notable changes are documented in [CHANGELOG.md](CHANGELOG.md).
+The project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html); releases are tagged (``v1.0.0`` to ``v2.3.0``).
+
+
+## License
+
+This project is licensed under the MIT License - see [LICENSE](LICENSE).

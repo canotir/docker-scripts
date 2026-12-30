@@ -1,0 +1,5 @@
+
+Usage: docker-refresh.sh [-h] [-d DIR]
+  -h       Show this help
+  -d DIR   Directory containing docker files (default: current dir)
+

@@ -1,0 +1,11 @@
+
+Usage: docker-updater.sh [-h] [-d] [-c] [-D] [-v] [-u] [-p] [-P]
+  -h    Show this help
+  -d    Dry run - detect updates but do NOT restart services, do NOT prune images.
+  -c    Disable colored terminal output in verbose and non-quiet docker mode (except for outputs of docker).
+  -D    Show terminal output of docker.
+  -v    Verbose output.
+  -u    Show only minimalistic output (updates performed/available, images pruned, and error messages).
+  -p    Prune DANGLING images after service updates.
+  -P    Prune ALL unused images after service updates.
+

@@ -1,0 +1,9 @@
+ignored: Skipping service (.docker-updater-ignore file present).
+localbuild: Skipping service (Dockerfile present).
+
+Services  scanned: 3
+          updated: 0
+          ignored: 2
+          failed:  1
+Container scanned: 0
+          updated: 0

@@ -1,0 +1,4 @@
+services:
+  web:
+    image: localbuild:latest
+    entrypoint: ["/bin/bash", "-c", "while :; do :; done"]

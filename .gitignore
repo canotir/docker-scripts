@@ -1,0 +1,25 @@
+# Local planning folder - not part of the repository
+plan/
+
+# Generated test artifacts (assembled by tests/setup-fixtures.sh, used by tests/run.sh)
+tests/fixtures/localbuild/rootfs/
+tests/.tmp/
+
+# Environment files (may contain secrets)
+.env
+.env.local
+
+# Logs and backup/swap files
+*.log
+*.bak
+*~
+*.swp
+*.swo
+
+# Editor / IDE settings
+.vscode/
+.idea/
+
+# OS artifacts
+.DS_Store
+Thumbs.db

@@ -1,0 +1,4 @@
+ Image bt-fixture:latest Error pull access denied for bt-fixture, repository does not exist or may require 'docker login'
+Error response from daemon: pull access denied for bt-fixture, repository does not exist or may require 'docker login'
+Error response from daemon: pull access denied for bt-fixture, repository does not exist or may require 'docker login'
+[31mERROR:[0m image pull failed.

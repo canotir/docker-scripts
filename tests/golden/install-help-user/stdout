@@ -1,0 +1,5 @@
+
+Usage: install.sh [-h] [-d DIR]
+  -h       Show this help
+  -d DIR   Install destination (default: /usr/local/bin)
+

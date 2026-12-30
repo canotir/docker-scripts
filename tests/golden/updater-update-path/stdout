@@ -1,0 +1,50 @@
+
+------------------------------------------------------------------------------------------
+
+Service: bt-pullnever
+Directory: <TMP>
+
+Container status:
+- bt-pullnever-web-1: [33mout-of-date[0m
+  - Image: bt-fixture-pull:latest
+
+[33mImage(s) out-of-date, rebuilding service...[0m
+
+
+[32mImage(s) updated, service rebuilt.[0m
+
+------------------------------------------------------------------------------------------
+
+Service: ignored
+Directory: <REPO>/tests/fixtures/ignored
+
+[33mSkipping:[0m .docker-updater-ignore file present.
+
+------------------------------------------------------------------------------------------
+
+Service: localbuild
+Directory: <REPO>/tests/fixtures/localbuild
+
+[33mSkipping:[0m Dockerfile present.
+
+------------------------------------------------------------------------------------------
+
+Service: localimg
+Directory: <REPO>/tests/fixtures/localimg
+
+
+------------------------------------------------------------------------------------------
+
+Services  scanned: 4
+          updated: [32m1[0m
+          ignored: [33m2[0m
+          failed:  [31m1[0m
+Container scanned: 1
+          updated: [32m1[0m
+
+------------------------------------------------------------------------------------------
+
+Elapsed time: <T> seconds
+
+------------------------------------------------------------------------------------------
+
